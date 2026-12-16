@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorder · Acoustic Drone Detection</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+<style>
+main{max-width:1440px;margin:0 auto;padding:16px;display:grid;grid-template-columns:400px minmax(0,1fr);gap:14px}
+.span{grid-column:1/-1}
+@media (max-width:980px){main{grid-template-columns:1fr;padding:10px}}
+.summary{background:rgba(31,155,255,.07);border:1px solid rgba(31,155,255,.25);border-radius:9px;padding:10px 12px;font-size:13px;margin:4px 0 14px;line-height:1.6}
+.summary.warn{background:rgba(255,176,32,.07);border-color:rgba(255,176,32,.35)}
+.summary b{color:#fff}
+.mics{display:flex;flex-direction:column;gap:6px}
+.mic{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;cursor:pointer;user-select:none;background:var(--inset)}
+.mic .nm{font-weight:700;letter-spacing:.04em}
+.mic .st{margin-left:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;text-align:right}
+.mic .st i{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+.mic .st.ok i{background:var(--green);box-shadow:0 0 6px var(--green)}.mic .st.bad i{background:var(--red)}.mic .st.bad{color:#ff7a8a}
+.grp{border-top:1px solid var(--line);margin:14px -14px 12px;padding:12px 14px 0}
+.grp-t{font-size:10px;letter-spacing:.18em;color:var(--blue);font-weight:700;margin-bottom:10px}
+
+/* live status */
+.live-top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.big-state{font-size:30px;font-weight:800;letter-spacing:.08em;display:flex;align-items:center;gap:14px;color:var(--muted)}
+.big-state .dot{width:18px;height:18px;border-radius:50%;background:var(--dim)}
+.big-state.recording{color:#fff}.big-state.recording .dot{background:var(--red);animation:pulse 1.2s infinite;box-shadow:0 0 14px var(--red)}
+.big-state.paused{color:var(--amber)}.big-state.paused .dot{background:var(--amber)}
+.big-state.finished{color:var(--cyan)}.big-state.finished .dot{background:var(--cyan)}
+.big-state.error,.big-state.offline{color:var(--red)}.big-state.error .dot,.big-state.offline .dot{background:var(--red)}
+.live-msg{color:var(--muted);margin-top:2px}
+.live-top .btns{margin-left:auto;flex:0 0 auto}
+.recpanel.recording{border-color:rgba(255,48,72,.6);box-shadow:0 0 30px -12px var(--red-glow)}
+.recpanel.recording .ph::before{background:var(--red);box-shadow:0 0 8px var(--red)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 14px}
+.stat{background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.stat .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+.stat .v{font-size:22px;font-weight:600;font-family:var(--mono);color:#fff;margin-top:2px}
+@media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}}
+.bar{height:8px;background:#061020;border:1px solid var(--line);border-radius:5px;overflow:hidden;margin:5px 0 12px}
+.bar>div{height:100%;width:0;background:linear-gradient(90deg,#0b6cff,#33d6ff);border-radius:5px;box-shadow:0 0 10px var(--glow)}
+.bar.clip>div{background:linear-gradient(90deg,#c8162f,#ff3048)}
+.bar-lbl{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.04em}
+.livegrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;margin-top:4px}
+@media (max-width:760px){.livegrid{grid-template-columns:1fr}}
+.inmeter{display:grid;grid-template-columns:70px 1fr 110px;align-items:center;gap:10px;font-size:12px;margin-bottom:9px}
+.inmeter b{letter-spacing:.04em}
+.inmeter .txt{font-family:var(--mono);color:var(--muted);font-size:11px;text-align:right}
+.inmeter.rec b{color:#ff7a8a}
+.mini-spec{position:relative;display:grid;grid-template-columns:38px 1fr;gap:6px;height:150px}
+.mini-spec>div{position:relative;min-height:0}
+.mini-spec canvas{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block}
+.mini-spec #cLive{border-radius:6px;border:1px solid var(--line);background:#02050a}
+.mini-spec .t{position:absolute;right:8px;top:6px;font-size:10px}
+.levels{display:grid;gap:8px}
+.lvl{display:grid;grid-template-columns:70px 1fr 190px;align-items:center;gap:10px;font-size:12px}
+.lvl .txt{font-family:var(--mono);color:var(--muted);font-size:11px}
+.lvl .txt.bad{color:#ff7a8a;font-weight:600}
+.errors{margin-top:12px;background:rgba(255,48,72,.08);border:1px solid rgba(255,48,72,.3);color:#ff9aa6;border-radius:8px;padding:8px 12px;font-size:12px;max-height:120px;overflow:auto;font-family:var(--mono)}
+.errors:empty{display:none}
+h4{margin:16px 0 8px;font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+
+/* recordings */
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.toolbar select{width:auto}
+.toolbar .info{font-size:11.5px;color:var(--dim);margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%;font-family:var(--mono)}
+.list{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:9px;background:var(--inset)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{position:sticky;top:0;background:#0a1424;text-align:left;font-weight:700;color:var(--muted);padding:8px 10px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;z-index:1}
+td{padding:7px 10px;border-top:1px solid var(--line);white-space:nowrap}
+td.fn{white-space:normal;word-break:break-all;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+tr.r{cursor:pointer}tr.r:hover{background:rgba(31,155,255,.05)}
+tr.sel{background:rgba(31,155,255,.12)!important}
+tr.new td:first-child{box-shadow:inset 3px 0 var(--cyan)}
+.pill{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:5px;background:rgba(31,155,255,.1);color:var(--cyan);border:1px solid rgba(31,155,255,.25);letter-spacing:.04em}
+.pill.Drone{background:rgba(255,48,72,.12);color:#ff8392;border-color:rgba(255,48,72,.35)}
+.pill.Background{background:rgba(31,155,255,.1);color:#7cc4ff}
+@media (max-width:700px){.hide-sm{display:none}}
+
+/* inspector */
+.insp-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.insp-head .fname{font-family:var(--mono);font-weight:600;word-break:break-all;color:#fff}
+.insp-head .btns{margin-left:auto}
+audio{width:100%;margin:4px 0 10px;filter:invert(.88) hue-rotate(180deg)}
+.istats{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12.5px;margin-bottom:10px}
+.istats span{color:var(--muted)}.istats b{font-family:var(--mono);font-weight:500}
+.istats b.bad{color:#ff7a8a}
+.opts{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin-bottom:10px;color:var(--muted)}
+.opts label{display:flex;align-items:center;gap:6px}
+.opts select{width:auto;padding:5px 26px 5px 8px}
+.plot{position:relative;margin-bottom:14px}
+.plot h3{font-size:10.5px;margin:0 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.14em;display:flex;gap:12px;align-items:center}
+.plot canvas{display:block;width:100%;border-radius:8px;background:#02050a;border:1px solid var(--line)}
+.playhead{position:absolute;top:22px;width:2px;background:var(--red);pointer-events:none;display:none;box-shadow:0 0 6px var(--red)}
+.readout{font-weight:400;text-transform:none;letter-spacing:0;font-family:var(--mono);color:var(--ink)}
+.legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:4px}
+</style>
+</head>
+<body>
+{% include "_topbar.html" %}
+
+<main>
+
+<!-- ================= SETUP ================= -->
+<section class="panel">
+  <div class="ph">Session setup</div>
+  <div class="pb">
+  <fieldset id="setup">
+    <div class="field">
+      <span class="lbl">Class label</span>
+      <div class="seg" id="label">
+        <button type="button" data-v="Drone">Drone present</button>
+        <button type="button" data-v="Background">Background (no drone)</button>
+      </div>
+    </div>
+
+    <div id="droneFields">
+      <div class="field">
+        <label for="drone">Drone model</label>
+        <input id="drone" list="droneList" autocomplete="off">
+        <datalist id="droneList"></datalist>
+      </div>
+      <div class="field">
+        <label for="pattern">Flight pattern</label>
+        <select id="pattern"><option value="">–</option>{% for p in patterns %}<option>{{p}}</option>{% endfor %}</select>
+      </div>
+      <div class="row">
+        <div class="field"><label for="distance">Distance to mic (m)</label><input id="distance" type="number" min="0" step="any"></div>
+        <div class="field"><label for="altitude">Altitude AGL (m)</label><input id="altitude" type="number" min="0" step="any"></div>
+      </div>
+    </div>
+
+    <div id="bgFields">
+      <div class="field">
+        <label for="background">Background source</label>
+        <input id="background" list="bgList" autocomplete="off">
+        <datalist id="bgList">{% for b in backgrounds %}<option value="{{b}}">{% endfor %}</datalist>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field"><label for="environment">Environment</label>
+        <select id="environment"><option value="">–</option>{% for e in environments %}<option>{{e}}</option>{% endfor %}</select></div>
+      <div class="field"><label for="wind">Wind</label>
+        <select id="wind"><option value="">–</option>{% for w in winds %}<option>{{w}}</option>{% endfor %}</select></div>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:0 0 110px"><label for="sessionId">Session ID</label><input id="sessionId" autocomplete="off"></div>
+      <div class="field"><label for="notes">Notes</label><input id="notes" autocomplete="off" placeholder="optional"></div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-t">CAPTURE</div>
+      <div class="field">
+        <span class="lbl">Microphones</span>
+        <div class="mics" id="mics"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="clip">Clip length (s)</label><input id="clip" type="number" min="0.5" step="any"></div>
+        <div class="field">
+          <label for="sessionValue">Session length</label>
+          <div class="row" style="gap:4px">
+            <input id="sessionValue" type="number" min="0" step="any">
+            <select id="sessionUnit" style="flex:0 0 78px"><option value="min">min</option><option value="sec">sec</option></select>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="sr">Sample rate</label>
+          <select id="sr">{% for r in sample_rates %}<option value="{{r}}">{{ '%g' % (r/1000) }} kHz</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label for="folder">Save to folder</label><input id="folder" autocomplete="off"></div>
+      </div>
+    </div>
+
+    <div id="summary" class="summary"></div>
+
+    <div class="btns">
+      <button type="button" class="btn" id="btnStart">● Start session</button>
+      <button type="button" class="btn ghost" id="btnSingle">Single clip</button>
+    </div>
+  </fieldset>
+  </div>
+</section>
+
+<!-- ================= LIVE ================= -->
+<section class="panel recpanel" id="recPanel">
+  <div class="ph">Recording status<span class="sp"></span><span class="meta" id="rateMeta"></span></div>
+  <div class="pb">
+  <div class="live-top">
+    <div>
+      <div id="bigState" class="big-state"><span class="dot"></span><span id="bigText">—</span></div>
+      <div id="liveMsg" class="live-msg"></div>
+    </div>
+    <div class="btns">
+      <button class="btn amber" id="btnPause">II Pause</button>
+      <button class="btn" id="btnResume">▶ Resume</button>
+      <button class="btn red" id="btnStop">■ Stop</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Clips</div><div class="v" id="sClips">0 / 0</div></div>
+    <div class="stat"><div class="k">Elapsed</div><div class="v" id="sElapsed">00:00</div></div>
+    <div class="stat"><div class="k">Remaining</div><div class="v" id="sRemain">—</div></div>
+    <div class="stat"><div class="k">Current clip</div><div class="v" id="sClip">—</div></div>
+  </div>
+
+  <div class="bar-lbl"><span>SESSION</span><span id="sessPct">0%</span></div>
+  <div class="bar"><div id="sessBar"></div></div>
+  <div class="bar-lbl"><span>CURRENT CLIP</span><span id="clipPct"></span></div>
+  <div class="bar clip"><div id="clipBar"></div></div>
+
+  <div class="livegrid">
+    <div>
+      <h4>Live input <span class="livetag off" id="liveTag" style="margin-left:8px">–</span></h4>
+      <div id="inMeters"></div>
+      <h4>Level of last clip</h4>
+      <div class="levels" id="levels"><div class="live-msg" style="font-size:12px">No clip recorded yet</div></div>
+    </div>
+    <div>
+      <h4 style="display:flex;align-items:center;gap:8px">Live spectrogram · 0–8 kHz<span style="flex:1"></span>
+        <select id="liveMic" style="width:auto;padding:3px 26px 3px 8px;font-size:11.5px;text-transform:none;letter-spacing:0"></select></h4>
+      <div class="mini-spec"><div><canvas id="cLiveAxis"></canvas></div><div><canvas id="cLive"></canvas></div></div>
+    </div>
+  </div>
+  <div class="errors" id="errors"></div>
+  </div>
+</section>
+
+<!-- ================= RECORDINGS ================= -->
+<section class="panel span">
+  <div class="ph">Dataset recordings</div>
+  <div class="pb">
+  <div class="toolbar">
+    <select id="fMic"><option value="">All mics</option></select>
+    <select id="fLabel"><option value="">All classes</option><option>Drone</option><option>Background</option></select>
+    <select id="fDrone"><option value="">All drones</option></select>
+    <button class="btn ghost small" id="btnRefresh">↻ Refresh</button>
+    <span class="info" id="listInfo"></span>
+  </div>
+  <div class="list" id="list"><div class="empty">Loading…</div></div>
+  </div>
+</section>
+
+<!-- ================= INSPECTOR ================= -->
+<section class="panel span" id="inspector" hidden>
+  <div class="ph">Clip inspector</div>
+  <div class="pb">
+  <div class="insp-head">
+    <span class="fname" id="iName"></span>
+    <div class="btns">
+      <a class="btn ghost small" id="iDownload" download>&darr; Download</a>
+      <button class="btn ghost small" id="iDelete" style="color:#ff7a8a">&#10005; Delete</button>
+    </div>
+  </div>
+  <audio id="audio" controls preload="auto"></audio>
+  <div class="istats" id="iStats"></div>
+  <div class="opts">
+    <label>FFT size
+      <select id="oNfft"><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select></label>
+    <label>Range
+      <select id="oRange"><option value="60">60 dB</option><option value="80" selected>80 dB</option><option value="100">100 dB</option></select></label>
+    <label>Max freq
+      <select id="oFmax"><option value="4000">4 kHz</option><option value="8000" selected>8 kHz</option><option value="16000">16 kHz</option><option value="0">Nyquist</option></select></label>
+    <label><input type="checkbox" id="oLog"> Log frequency</label>
+    <label id="oPairWrap"><input type="checkbox" id="oPair" checked> Overlay other mic in PSD</label>
+  </div>
+  <div id="iBody">
+    <div class="plot"><h3>Waveform</h3><canvas id="cWave" height="120"></canvas><div class="playhead" id="ph1"></div></div>
+    <div class="plot"><h3>Spectrogram <span class="readout" id="rSpec"></span></h3><canvas id="cSpec" height="260"></canvas><div class="playhead" id="ph2"></div></div>
+    <div class="plot"><h3>Power spectral density (Welch) <span class="legend" id="psdLegend"></span><span class="readout" id="rPsd"></span></h3><canvas id="cPsd" height="260"></canvas></div>
+  </div>
+  </div>
+</section>
+
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="{{ url_for('static', filename='live.js') }}"></script>
+<script>
+const SETTINGS = {{ settings|tojson }};
+const MIC_NAMES = {{ mic_names|tojson }};
+const DRONES = {{ drones|tojson }};
+
+/* ====================== SETUP FORM ====================== */
+let label = SETTINGS.label === 'Background' ? 'Background' : 'Drone';
+const F = {drone:'drone', pattern:'pattern', distance:'distance', altitude:'altitude', background:'background', environment:'environment',
+  wind:'wind', sessionId:'session_id', notes:'notes', clip:'clip_duration', sessionValue:'session_value', sessionUnit:'session_unit', sr:'sample_rate', folder:'folder'};
+for (const [id, key] of Object.entries(F)) if (SETTINGS[key] !== undefined) document.getElementById(id).value = SETTINGS[key];
+const droneNames = [...new Set([...(SETTINGS.drones || []), ...DRONES.map(d => d.name)])];
+$('#droneList').innerHTML = droneNames.map(m => `<option value="${esc(m)}">`).join('');
+
+function setLabel(v){
+  label = v; $$('#label button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('#droneFields').hidden = v !== 'Drone'; $('#bgFields').hidden = v !== 'Background';
+}
+$$('#label button').forEach(b => b.onclick = () => { setLabel(b.dataset.v); updateSummary(); });
+setLabel(label);
+
+$('#mics').innerHTML = MIC_NAMES.map(n => `
+  <label class="mic"><input type="checkbox" value="${esc(n)}" ${(SETTINGS.mics||[]).includes(n) ? 'checked' : ''}>
+  <span class="nm">${esc(n)}</span><span class="st" id="mst-${esc(n)}"><i></i>checking…</span></label>`).join('');
+$('#fMic').innerHTML += MIC_NAMES.map(n => `<option>${esc(n)}</option>`).join('');
+$('#liveMic').innerHTML = MIC_NAMES.map(n => `<option>${esc(n)}</option>`).join('');
+$('#inMeters').innerHTML = MIC_NAMES.map(n => `<div class="inmeter" id="im-${esc(n)}"><b>${esc(n)}</b>${meterHTML('lm-' + n)}<span class="txt" id="lt-${esc(n)}">–</span></div>`).join('');
+
+function numOrEmpty(sel){ const v = $(sel).value.trim(); return v === '' ? '' : +v; }
+function readForm(){
+  return {
+    label, drone: $('#drone').value, pattern: $('#pattern').value, distance: numOrEmpty('#distance'), altitude: numOrEmpty('#altitude'),
+    background: $('#background').value, environment: $('#environment').value, wind: $('#wind').value,
+    session_id: $('#sessionId').value, notes: $('#notes').value,
+    clip_duration: +$('#clip').value, session_value: +$('#sessionValue').value,
+    session_unit: $('#sessionUnit').value, sample_rate: +$('#sr').value, folder: $('#folder').value,
+    mics: $$('#mics input:checked').map(i => i.value),
+  };
+}
+function updateSummary(){
+  const f = readForm(), el = $('#summary');
+  const sess = f.session_value * (f.session_unit === 'min' ? 60 : 1);
+  const n = f.clip_duration > 0 ? Math.floor(sess / f.clip_duration + 1e-9) : 0;
+  const mb = f.sample_rate * 2 * f.clip_duration * n * f.mics.length / 1e6;
+  const info = f.label === 'Drone'
+    ? [f.drone, f.pattern, f.distance !== '' ? f.distance + ' m' : '', f.altitude !== '' ? f.altitude + ' m AGL' : '']
+    : [f.background];
+  const what = `<b>${f.label === 'Drone' ? 'Drone' : 'Background'}</b>` + info.filter(x => x !== '').map(x => ' · ' + esc(x)).join('');
+  let html, warn = false;
+  if (!f.mics.length){ html = 'Select at least one microphone.'; warn = true; }
+  else if (n < 1){ html = 'Session must be at least one clip long.'; warn = true; }
+  else {
+    html = `${what}<br><b>${n} clip${n>1?'s':''}</b> × ${f.clip_duration} s from <b>${f.mics.map(esc).join(' + ')}</b><br>
+      ${n * f.mics.length} files · ≈ ${mb < 1 ? (mb*1000).toFixed(0) + ' kB' : mb.toFixed(1) + ' MB'}`;
+    const left = sess - n * f.clip_duration;
+    if (left > 0.01){ html += `<br>⚠ last ${+left.toFixed(1)} s won't fit in a clip`; warn = true; }
+  }
+  el.innerHTML = html; el.classList.toggle('warn', warn);
+  $('#btnStart').disabled = n < 1 || !f.mics.length;
+  $('#btnSingle').disabled = !f.mics.length || !(f.clip_duration > 0);
+}
+$$('#setup input, #setup select').forEach(e => e.addEventListener('input', updateSummary));
+updateSummary();
+
+let folderTimer;
+$('#folder').addEventListener('input', () => { clearTimeout(folderTimer); folderTimer = setTimeout(loadRecordings, 600); });
+
+async function start(mode){
+  try { await api('/api/start', Object.assign(readForm(), {mode: mode})); toast(mode === 'single' ? 'Recording one clip…' : 'Session started'); }
+  catch(e) { toast('⚠ ' + e.message); }
+  poll(true);
+}
+$('#btnStart').onclick = () => start('session');
+$('#btnSingle').onclick = () => start('single');
+$('#btnPause').onclick = () => api('/api/pause', {}).catch(e => toast(e.message)).then(() => poll(true));
+$('#btnResume').onclick = () => api('/api/resume', {}).catch(e => toast(e.message)).then(() => poll(true));
+$('#btnStop').onclick = () => { if (confirm('Stop the session? The clip being recorded now will be discarded.'))
+  api('/api/stop', {}).catch(e => toast(e.message)).then(() => poll(true)); };
+
+/* ====================== STATUS ====================== */
+let st = null, clockOffset = 0, pollTimer = null, lastFilesKey = '';
+const STATE_TEXT = {idle:'STANDBY', recording:'RECORDING', paused:'PAUSED', finished:'FINISHED', stopped:'STOPPED', error:'ERROR', offline:'NO CONNECTION'};
+
+async function poll(){
+  clearTimeout(pollTimer);
+  try {
+    const r = await fetchTimeout('/api/status', {cache:'no-store'}, 4000);
+    st = await r.json();
+    clockOffset = st.server_time - Date.now()/1000;
+    renderStatus();
+  } catch(e) {
+    st = st ? Object.assign({}, st, {status:'offline', message:'Cannot reach the server – is it running? (' + e.message + ')'}) : {status:'offline', message:'Cannot reach the server', busy:false};
+    st.offline = true; renderStatus();
+  }
+  pollTimer = setTimeout(poll, st && (st.busy || st.offline) ? 1000 : 3000);
+}
+
+function renderStatus(){
+  const s = st.status, text = STATE_TEXT[s] || s.toUpperCase(), busy = !!st.busy && !st.offline;
+  $('#bigState').className = 'big-state ' + s; $('#bigText').textContent = text;
+  $('#recPanel').classList.toggle('recording', s === 'recording');
+  $('#liveMsg').textContent = st.message || '';
+  document.title = (s === 'recording' ? '● REC – ' : s === 'paused' ? 'II ' : '') + 'Recorder · Acoustic Drone Detection';
+  $('#chipRec').hidden = !busy;
+  $('#chipRecText').textContent = s === 'paused' ? 'REC PAUSED' : 'REC ' + ((st.clip_index||0) + 1) + '/' + (st.total_clips||0);
+  if (st.rate) $('#rateMeta').textContent = 'engine ' + (st.rate/1000) + ' kHz · 16-bit';
+
+  $('#setup').disabled = busy;
+  $('#btnPause').hidden = !(busy && s === 'recording' && st.mode === 'session');
+  $('#btnResume').hidden = !(busy && s === 'paused');
+  $('#btnStop').hidden = !busy;
+  $('#sClips').textContent = (st.clip_index || 0) + ' / ' + (st.total_clips || 0);
+
+  (st.mics || []).forEach(m => {
+    const el = document.getElementById('mst-' + m.name); if (!el) return;
+    el.className = 'st ' + (m.online ? 'ok' : 'bad');
+    el.innerHTML = '<i></i>' + (m.online ? (m.device === 'sim' ? 'simulated' : 'streaming · ' + esc(m.device)) : (m.error ? esc(m.error) : 'offline'));
+    el.title = m.desc || '';
+  });
+  const recMics = busy && st.settings ? st.settings.mics : [];
+  MIC_NAMES.forEach(n => { const e = document.getElementById('im-' + n); if (e) e.classList.toggle('rec', recMics.includes(n)); });
+
+  const lv = st.levels || {};
+  if (Object.keys(lv).length){
+    $('#levels').innerHTML = Object.entries(lv).map(([mic, l]) => {
+      if (!l) return `<div class="lvl"><b>${esc(mic)}</b><div class="meter"></div><span class="txt bad">unreadable</span></div>`;
+      const bad = l.clipped || l.rms_db < -75;
+      return `<div class="lvl"><b>${esc(mic)}</b><div class="meter"><div class="fill" style="width:${dbPos(l.rms_db)}%;--mw:100%"></div><div class="hold" style="left:calc(${dbPos(l.peak_db)}% - 2px)"></div><div class="ticks"></div></div>
+        <span class="txt ${bad?'bad':''}">RMS ${l.rms_db} · pk ${l.peak_db} dB${l.clipped?' CLIP':''}</span></div>`;
+    }).join('');
+  }
+  $('#errors').innerHTML = (st.errors || []).slice().reverse().map(e => `<div>${esc(e)}</div>`).join('');
+
+  const key = (st.last_files || []).join('|') + st.clip_index;
+  if (key !== lastFilesKey){ const first = lastFilesKey === ''; lastFilesKey = key; if (!first) loadRecordings(st.last_files); }
+}
+
+function tick(){
+  if (st && !st.offline){
+    const now = Date.now()/1000 + clockOffset, dur = st.clip_duration || 0, total = st.total_clips || 0;
+    let clipFrac = 0;
+    if (st.status === 'recording' && st.clip_started && dur) clipFrac = Math.min(1, (now - st.clip_started) / dur);
+    const done = (st.clip_index || 0) + clipFrac, sessFrac = total ? done / total : 0;
+    $('#sessBar').style.width = (sessFrac * 100).toFixed(1) + '%';
+    $('#sessPct').textContent = Math.floor(sessFrac * 100) + '%';
+    $('#clipBar').style.width = (clipFrac * 100).toFixed(1) + '%';
+    $('#clipPct').textContent = st.status === 'recording' && st.clip_started ? fmtTime(clipFrac * dur) + ' / ' + fmtTime(dur) : '';
+    $('#sClip').textContent = st.status === 'recording' ? '#' + ((st.clip_index||0) + 1) : '—';
+    if (st.session_started){
+      let end = st.busy ? now : (st.session_finished || now);
+      let paused = st.paused_total || 0; if (st.status === 'paused' && st.paused_at) paused += now - st.paused_at;
+      $('#sElapsed').textContent = fmtTime(end - st.session_started - paused);
+      $('#sRemain').textContent = st.busy ? fmtTime((total - done) * dur) : '—';
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ====================== LIVE INPUT ====================== */
+const liveWf = new Waterfall($('#cLive'), $('#cLiveAxis'), null);
+liveWf.range = 70;
+let liveMic = localStorage.getItem('rec.mic') || MIC_NAMES[0]; if (!MIC_NAMES.includes(liveMic)) liveMic = MIC_NAMES[0];
+$('#liveMic').value = liveMic;
+const stream = openStream({mic: liveMic}, m => {
+  if (m.rate !== liveWf.rate) liveWf.setRate(m.rate);
+  if (m.mic === liveMic && m.pcm) liveWf.push(decodePCM(m.pcm));
+  for (const n of MIC_NAMES){
+    const l = m.levels[n] || [-120, -120, false];
+    setMeter('lm-' + n, l[2] ? l[0] : -120, l[2] ? l[1] : -120);
+    document.getElementById('lt-' + n).textContent = l[2] ? l[0].toFixed(1) + ' dBFS' : 'offline';
+  }
+  $('#liveTag').className = 'livetag'; $('#liveTag').textContent = 'LIVE';
+}, ok => {
+  $('#chipLive').className = 'chip ' + (ok ? 'live' : 'lost'); $('#chipLiveText').textContent = ok ? 'LIVE' : 'SIGNAL LOST';
+  if (!ok){ $('#liveTag').className = 'livetag off'; $('#liveTag').textContent = 'NO SIGNAL'; }
+});
+$('#liveMic').onchange = () => { liveMic = $('#liveMic').value; localStorage.setItem('rec.mic', liveMic); stream.reopen({mic: liveMic}); };
+
+/* ====================== RECORDINGS LIST ====================== */
+let files = [], selected = null, folderShown = '';
+async function loadRecordings(highlight){
+  try {
+    const j = await api('/api/recordings?folder=' + encodeURIComponent($('#folder').value));
+    files = j.files; folderShown = $('#folder').value;
+    $('#listInfo').textContent = j.folder + (j.total > j.files.length ? ` · newest ${j.files.length} of ${j.total}` : ` · ${j.total} files`);
+    const ds = [...new Set(files.map(f => f.drone).filter(Boolean))], cur = $('#fDrone').value;
+    $('#fDrone').innerHTML = '<option value="">All drones</option>' + ds.map(d => `<option>${esc(d)}</option>`).join('');
+    $('#fDrone').value = ds.includes(cur) ? cur : '';
+    renderList(highlight || []);
+  } catch(e) { $('#list').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`; }
+}
+function renderList(highlight){
+  const fm = $('#fMic').value, fl = $('#fLabel').value, fd = $('#fDrone').value;
+  const rows = files.filter(f => (!fm || f.mic === fm) && (!fl || f.label === fl) && (!fd || f.drone === fd));
+  if (!rows.length){ $('#list').innerHTML = '<div class="empty">No recordings in this folder yet</div>'; return; }
+  $('#list').innerHTML = `<table><thead><tr><th>Time</th><th>File</th><th>Mic</th><th>Class</th><th>Drone / source</th><th class="hide-sm">Pattern</th><th class="hide-sm">Dist.</th><th class="hide-sm">Length</th><th class="hide-sm">Rate</th></tr></thead><tbody>` +
+    rows.map(f => {
+      const d = new Date(f.mtime * 1000);
+      return `<tr class="r ${selected===f.name?'sel':''} ${highlight.includes(f.name)?'new':''}" data-n="${esc(f.name)}">
+        <td class="mono">${d.toLocaleDateString(undefined,{month:'2-digit',day:'2-digit'})} ${clock(d)}</td>
+        <td class="fn">${esc(f.name)}</td><td><span class="pill">${esc(f.mic||'?')}</span></td>
+        <td>${f.label ? `<span class="pill ${esc(f.label)}">${esc(f.label)}</span>` : ''}</td>
+        <td>${esc(f.label === 'Drone' ? f.drone : f.background)}</td>
+        <td class="hide-sm">${esc(f.pattern)}</td>
+        <td class="hide-sm mono">${f.distance !== '' && f.label === 'Drone' ? esc(f.distance) + ' m' : ''}</td>
+        <td class="hide-sm mono">${f.duration != null ? f.duration + ' s' : '⚠ bad'}</td>
+        <td class="hide-sm mono">${f.sample_rate ? fmtHz(f.sample_rate) + 'Hz' : ''}</td></tr>`;
+    }).join('') + '</tbody></table>';
+  $$('#list tr.r').forEach(tr => tr.onclick = () => openClip(tr.dataset.n));
+}
+$('#fMic').onchange = $('#fLabel').onchange = $('#fDrone').onchange = () => renderList([]);
+$('#btnRefresh').onclick = () => loadRecordings();
+
+/* ====================== INSPECTOR ====================== */
+const fileUrl = (name, folder = folderShown) => `/api/file?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`;
+let cur = null;
+
+function parseWav(buf){
+  const dv = new DataView(buf), str = (o,n) => String.fromCharCode(...new Uint8Array(buf, o, n));
+  if (buf.byteLength < 44 || str(0,4) !== 'RIFF' || str(8,4) !== 'WAVE') throw new Error('Not a WAV file');
+  let pos = 12, fmt = null, off = 0, len = 0;
+  while (pos + 8 <= dv.byteLength){
+    const id = str(pos,4), size = dv.getUint32(pos+4, true);
+    if (id === 'fmt '){
+      fmt = {format: dv.getUint16(pos+8,true), ch: dv.getUint16(pos+10,true), sr: dv.getUint32(pos+12,true), bits: dv.getUint16(pos+22,true)};
+      if (fmt.format === 0xFFFE) fmt.format = dv.getUint16(pos+32,true);
+    } else if (id === 'data'){ off = pos + 8; len = Math.min(size, dv.byteLength - off); break; }
+    pos += 8 + size + (size & 1);
+  }
+  if (!fmt || !off) throw new Error('Unsupported WAV');
+  const bps = fmt.bits / 8, stride = bps * fmt.ch, n = Math.floor(len / stride), x = new Float32Array(n);
+  for (let i = 0, o = off; i < n; i++, o += stride){
+    if (fmt.bits === 16) x[i] = dv.getInt16(o, true) / 32768;
+    else if (fmt.bits === 24){ let v = dv.getUint8(o) | dv.getUint8(o+1) << 8 | dv.getInt8(o+2) << 16; x[i] = v / 8388608; }
+    else if (fmt.bits === 32) x[i] = fmt.format === 3 ? dv.getFloat32(o, true) : dv.getInt32(o, true) / 2147483648;
+    else if (fmt.bits === 8) x[i] = (dv.getUint8(o) - 128) / 128;
+  }
+  return {x, sr: fmt.sr, ch: fmt.ch, bits: fmt.bits};
+}
+function stft(x, n, hop, cb){
+  const p = fftPlan(n), re = new Float64Array(n), im = new Float64Array(n), pw = new Float64Array(n/2 + 1);
+  const frames = x.length < n ? 1 : Math.floor((x.length - n) / hop) + 1;
+  for (let f = 0; f < frames; f++){
+    const o = f * hop;
+    for (let i = 0; i < n; i++){ re[i] = (x[o + i] || 0) * p.win[i]; im[i] = 0; }
+    fft(re, im, p);
+    for (let k = 0; k <= n/2; k++) pw[k] = re[k]*re[k] + im[k]*im[k];
+    cb(f, pw);
+  }
+  return frames;
+}
+function computeSpec(wav, n){
+  const maxFrames = 1500, hop = Math.max(n/4, Math.ceil((wav.x.length - n) / maxFrames));
+  const bins = n/2 + 1, frames = wav.x.length < n ? 1 : Math.floor((wav.x.length - n) / hop) + 1;
+  const db = new Float32Array(frames * bins); let mx = -Infinity;
+  stft(wav.x, n, hop, (f, pw) => { for (let k = 0; k < bins; k++){ const v = 10*Math.log10(pw[k] + 1e-20); db[f*bins + k] = v; if (v > mx) mx = v; } });
+  return {db, frames, bins, hop, n, max: mx};
+}
+function computePsd(wav, n){
+  const p = fftPlan(n), bins = n/2 + 1, acc = new Float64Array(bins);
+  const frames = stft(wav.x, n, n/2, (f, pw) => { for (let k = 0; k < bins; k++) acc[k] += pw[k]; });
+  const out = new Float32Array(bins);
+  for (let k = 0; k < bins; k++){ let v = acc[k] / (frames * wav.sr * p.w2); if (k > 0 && k < n/2) v *= 2; out[k] = 10*Math.log10(v + 1e-30); }
+  return {db: out, df: wav.sr / n, sr: wav.sr};
+}
+function stats(x){
+  let s = 0, s2 = 0, pk = 0, clip = 0;
+  for (let i = 0; i < x.length; i++){ const v = x[i], a = Math.abs(v); s += v; s2 += v*v; if (a > pk) pk = a; if (a >= 0.999) clip++; }
+  const n = x.length || 1, db = v => v > 0 ? (20*Math.log10(v)).toFixed(1) : '-∞';
+  return {rms: db(Math.sqrt(s2/n)), peak: db(pk), dc: (s/n).toExponential(1), clip, rmsLin: Math.sqrt(s2/n)};
+}
+async function loadWav(name){
+  const r = await fetch(fileUrl(name), {cache:'no-store'});
+  if (!r.ok) throw new Error('Could not load file (' + r.status + ')');
+  return parseWav(await r.arrayBuffer());
+}
+function pairName(name){
+  const f = files.find(x => x.name === name); if (!f || !f.mic) return null;
+  for (const other of MIC_NAMES) if (other !== f.mic){
+    const cand = name.replace('_' + f.mic + '_', '_' + other + '_');
+    if (files.some(x => x.name === cand)) return cand;
+  }
+  return null;
+}
+async function openClip(name){
+  selected = name; renderList([]);
+  const insp = $('#inspector'); insp.hidden = false;
+  $('#iName').textContent = name;
+  $('#iDownload').href = fileUrl(name); $('#iDownload').download = name;
+  $('#audio').src = fileUrl(name);
+  $('#iStats').innerHTML = '<span>Loading…</span>';
+  insp.scrollIntoView({behavior:'smooth', block:'start'});
+  try {
+    const wav = await loadWav(name);
+    cur = {name, wav};
+    const s = stats(wav.x), f = files.find(x => x.name === name) || {};
+    $('#iStats').innerHTML = `
+      <div><span>Class</span> <b>${esc(f.label || '?')}${f.label === 'Drone' ? ' · ' + esc(f.drone) : f.background ? ' · ' + esc(f.background) : ''}</b></div>
+      <div><span>Duration</span> <b>${(wav.x.length / wav.sr).toFixed(2)} s</b></div>
+      <div><span>Rate</span> <b>${wav.sr} Hz · ${wav.bits}-bit · ${wav.ch} ch</b></div>
+      <div><span>RMS</span> <b class="${s.rmsLin < 2e-4 ? 'bad' : ''}">${s.rms} dBFS</b></div>
+      <div><span>Peak</span> <b>${s.peak} dBFS</b></div>
+      <div><span>Clipped samples</span> <b class="${s.clip ? 'bad' : ''}">${s.clip}</b></div>
+      <div><span>DC offset</span> <b>${s.dc}</b></div>`;
+    const pn = pairName(name);
+    $('#oPairWrap').style.display = pn ? '' : 'none';
+    cur.pairName = pn;
+    if (pn && $('#oPair').checked){ try { cur.pairWav = await loadWav(pn); } catch(e) { toast('Cannot load paired clip: ' + e.message); } }
+    analyse(); drawAll();
+  } catch(e) { $('#iStats').innerHTML = `<b class="bad">⚠ ${esc(e.message)}</b>`; cur = null; }
+}
+function analyse(){
+  if (!cur) return;
+  const n = +$('#oNfft').value;
+  cur.spec = computeSpec(cur.wav, n); cur.psd = computePsd(cur.wav, n);
+  cur.pairPsd = cur.pairWav ? computePsd(cur.pairWav, n) : null;
+}
+$('#oNfft').onchange = () => { analyse(); drawAll(); };
+$('#oRange').onchange = $('#oLog').onchange = $('#oFmax').onchange = () => drawAll();
+$('#oPair').onchange = async () => {
+  if ($('#oPair').checked && cur && cur.pairName && !cur.pairWav){ try { cur.pairWav = await loadWav(cur.pairName); } catch(e) { toast('Cannot load paired clip: ' + e.message); } }
+  analyse(); drawAll();
+};
+$('#iDelete').onclick = async () => {
+  if (!cur || !confirm('Delete ' + cur.name + ' permanently?')) return;
+  try { await api('/api/delete', {folder: folderShown, name: cur.name}); toast('Deleted');
+    $('#inspector').hidden = true; $('#audio').removeAttribute('src'); cur = null; selected = null; loadRecordings();
+  } catch(e) { toast('⚠ ' + e.message); }
+};
+
+/* ---- drawing ---- */
+const M = {l:54, r:14, t:8, b:26};
+const COL = {grid:'#12213a', axis:'#7a8fad', a:'#33d6ff', b:'#ffb020'};
+const fMaxOf = sr => { const v = +$('#oFmax').value; return v ? Math.min(v, sr / 2) : sr / 2; };
+function prep(canvas){
+  if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute('height');
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = +canvas.dataset.h;
+  canvas.style.height = h + 'px'; canvas.width = w * dpr; canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  ctx.font = '11px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+  return {ctx, w, h, pw: w - M.l - M.r, ph: h - M.t - M.b, dpr};
+}
+function niceTicks(a, b, n){
+  const raw = (b - a) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / mag;
+  const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function logTicks(a, b){ const out = []; for (let d = 1; d <= 1e5; d *= 10) for (const m of [1,2,5]) { const v = d*m; if (v >= a && v <= b) out.push(v); } return out; }
+function freqToY(f, fmin, fmax, ph, log){ return log ? ph - Math.log(f/fmin) / Math.log(fmax/fmin) * ph : ph - (f - fmin) / (fmax - fmin) * ph; }
+function timeAxis(g, dur){
+  const {ctx, pw, ph} = g; ctx.fillStyle = COL.axis; ctx.textAlign = 'center';
+  for (const t of niceTicks(0, dur, Math.max(3, Math.floor(pw / 90)))){
+    const x = M.l + t / dur * pw; ctx.fillRect(x, M.t + ph, 1, 4); ctx.fillText(t + ' s', x, M.t + ph + 16);
+  }
+}
+function drawWave(){
+  const g = prep($('#cWave')), {ctx, pw, ph} = g, x = cur.wav.x, dur = x.length / cur.wav.sr, mid = M.t + ph/2;
+  ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(M.l, mid + .5); ctx.lineTo(M.l + pw, mid + .5); ctx.stroke();
+  ctx.fillStyle = COL.axis; ctx.textAlign = 'right';
+  for (const v of [1, 0, -1]) ctx.fillText(v, M.l - 6, mid - v * ph/2 + 4);
+  ctx.fillStyle = COL.a;
+  const per = x.length / pw;
+  for (let px = 0; px < pw; px++){
+    let lo = 1, hi = -1; const a = Math.floor(px * per), b = Math.min(x.length, Math.floor((px + 1) * per) + 1);
+    for (let i = a; i < b; i++){ const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (hi < lo) continue;
+    ctx.fillRect(M.l + px, mid - hi * ph/2, 1, Math.max(1, (hi - lo) * ph/2));
+  }
+  timeAxis(g, dur);
+}
+function drawSpec(){
+  const g = prep($('#cSpec')), {ctx, pw, ph, dpr} = g, sp = cur.spec, sr = cur.wav.sr, log = $('#oLog').checked;
+  const range = +$('#oRange').value, top = sp.max, df = sr / sp.n;
+  const fmin = log ? Math.max(20, df) : 0, fmax = fMaxOf(sr);
+  const W = Math.round(pw * dpr), H = Math.round(ph * dpr), img = ctx.createImageData(W, H);
+  const rowBin = new Int32Array(H);
+  for (let y = 0; y < H; y++){ const t = 1 - (y + .5) / H, f = log ? fmin * Math.pow(fmax / fmin, t) : t * fmax; rowBin[y] = Math.min(sp.bins - 1, Math.round(f / df)); }
+  for (let xp = 0; xp < W; xp++){
+    const fr = Math.min(sp.frames - 1, Math.floor(xp / W * sp.frames)), base = fr * sp.bins;
+    for (let y = 0; y < H; y++){
+      const v = (sp.db[base + rowBin[y]] - (top - range)) / range;
+      const c = Math.max(0, Math.min(255, Math.round(v * 255))) * 3, o = (y * W + xp) * 4;
+      img.data[o] = ICE_LUT[c]; img.data[o+1] = ICE_LUT[c+1]; img.data[o+2] = ICE_LUT[c+2]; img.data[o+3] = 255;
+    }
+  }
+  ctx.putImageData(img, M.l * dpr, M.t * dpr);
+  ctx.fillStyle = COL.axis; ctx.textAlign = 'right';
+  for (const f of (log ? logTicks(fmin, fmax) : niceTicks(0, fmax, 6))){
+    const y = M.t + freqToY(f, fmin, fmax, ph, log); if (y < M.t - 1 || y > M.t + ph + 1) continue;
+    ctx.fillRect(M.l - 4, y, 4, 1); ctx.fillText(fmtHz(f) + 'Hz', M.l - 6, y + 4);
+  }
+  timeAxis(g, cur.wav.x.length / sr);
+  cur.specGeom = {fmin, fmax, log, ph, pw};
+}
+function drawPsd(){
+  const g = prep($('#cPsd')), {ctx, pw, ph} = g, log = $('#oLog').checked;
+  const series = [{d: cur.psd, c: COL.a, n: (files.find(f => f.name === cur.name) || {}).mic || 'this clip'}];
+  if (cur.pairPsd && $('#oPair').checked && cur.pairName) series.push({d: cur.pairPsd, c: COL.b, n: (files.find(f => f.name === cur.pairName) || {}).mic || 'other'});
+  const fmax = Math.min(...series.map(s => fMaxOf(s.d.sr))), fmin = log ? Math.max(10, Math.min(...series.map(s => s.d.df))) : 0;
+  let mx = -Infinity, mn = Infinity;
+  for (const s of series) for (let k = 1; k < s.d.db.length; k++){ if (k * s.d.df > fmax) break; const v = s.d.db[k]; if (v > mx) mx = v; if (v < mn) mn = v; }
+  const ymax = Math.ceil((mx + 3) / 10) * 10, ymin = Math.max(Math.floor(mn / 10) * 10, ymax - 130);
+  const X = f => M.l + (log ? Math.log(f / fmin) / Math.log(fmax / fmin) : (f - fmin) / (fmax - fmin)) * pw;
+  const Y = v => M.t + (ymax - v) / (ymax - ymin) * ph;
+  ctx.strokeStyle = COL.grid; ctx.fillStyle = COL.axis; ctx.lineWidth = 1; ctx.textAlign = 'right';
+  for (const v of niceTicks(ymin, ymax, 6)){ const y = Math.round(Y(v)) + .5; ctx.beginPath(); ctx.moveTo(M.l, y); ctx.lineTo(M.l + pw, y); ctx.stroke(); ctx.fillText(v, M.l - 6, y + 4); }
+  ctx.save(); ctx.translate(12, M.t + ph/2); ctx.rotate(-Math.PI/2); ctx.textAlign = 'center'; ctx.fillText('dB/Hz', 0, 0); ctx.restore();
+  ctx.textAlign = 'center';
+  for (const f of (log ? logTicks(fmin, fmax) : niceTicks(0, fmax, Math.max(4, Math.floor(pw / 80))))){
+    const x = Math.round(X(f)) + .5; ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke(); ctx.fillText(fmtHz(f) + 'Hz', x, M.t + ph + 16);
+  }
+  ctx.save(); ctx.beginPath(); ctx.rect(M.l, M.t, pw, ph); ctx.clip();
+  for (const s of series){
+    ctx.strokeStyle = s.c; ctx.lineWidth = 1.3; ctx.beginPath(); let first = true;
+    for (let k = log ? 1 : 0; k < s.d.db.length; k++){ const f = k * s.d.df; if (f < fmin) continue; if (f > fmax) break;
+      const x = X(f), y = Y(s.d.db[k]); first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
+    ctx.stroke();
+  }
+  ctx.restore();
+  $('#psdLegend').innerHTML = series.length > 1 ? series.map(s => `<span><i style="background:${s.c}"></i>${esc(s.n)}</span>`).join(' ') : '';
+  cur.psdGeom = {fmin, fmax, log, pw, series};
+}
+function drawAll(){ if (!cur || !cur.spec) return; drawWave(); drawSpec(); drawPsd(); }
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawAll, 150); });
+
+$('#cPsd').addEventListener('mousemove', e => {
+  if (!cur || !cur.psdGeom) return; const g = cur.psdGeom, x = e.offsetX - M.l; if (x < 0 || x > g.pw){ $('#rPsd').textContent = ''; return; }
+  const t = x / g.pw, f = g.log ? g.fmin * Math.pow(g.fmax / g.fmin, t) : g.fmin + t * (g.fmax - g.fmin);
+  $('#rPsd').textContent = fmtHz(f) + 'Hz: ' + g.series.map(s => { const k = Math.round(f / s.d.df); return s.n + ' ' + (s.d.db[k] !== undefined ? s.d.db[k].toFixed(1) : '–') + ' dB'; }).join(' · ');
+});
+$('#cPsd').addEventListener('mouseleave', () => $('#rPsd').textContent = '');
+$('#cSpec').addEventListener('mousemove', e => {
+  if (!cur || !cur.specGeom) return; const g = cur.specGeom, x = e.offsetX - M.l, y = e.offsetY - M.t;
+  if (x < 0 || x > g.pw || y < 0 || y > g.ph){ $('#rSpec').textContent = ''; return; }
+  const t = 1 - y / g.ph, f = g.log ? g.fmin * Math.pow(g.fmax / g.fmin, t) : t * g.fmax;
+  $('#rSpec').textContent = (x / g.pw * cur.wav.x.length / cur.wav.sr).toFixed(2) + ' s · ' + fmtHz(f) + 'Hz';
+});
+$('#cSpec').addEventListener('mouseleave', () => $('#rSpec').textContent = '');
+for (const id of ['#cWave', '#cSpec']) $(id).addEventListener('click', e => {
+  if (!cur) return; const pw = e.target.clientWidth - M.l - M.r, t = (e.offsetX - M.l) / pw;
+  if (t >= 0 && t <= 1){ $('#audio').currentTime = t * cur.wav.x.length / cur.wav.sr; }
+});
+(function ph(){
+  const a = $('#audio');
+  for (const [id, cid] of [['#ph1', '#cWave'], ['#ph2', '#cSpec']]){
+    const el = $(id), c = $(cid);
+    if (cur && a.duration && (!a.paused || a.currentTime > 0)){
+      const pw = c.clientWidth - M.l - M.r;
+      el.style.display = 'block'; el.style.left = (M.l + a.currentTime / a.duration * pw) + 'px';
+      el.style.height = (+(c.dataset.h || c.getAttribute('height')) - M.t - M.b) + 'px'; el.style.marginTop = M.t + 'px';
+    } else el.style.display = 'none';
+  }
+  requestAnimationFrame(ph);
+})();
+
+/* ====================== GO ====================== */
+startClock(); poll(); loadRecordings(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

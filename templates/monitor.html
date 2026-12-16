@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor · Acoustic Drone Detection</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+<style>
+.mon{display:grid;grid-template-columns:290px minmax(0,1fr) 370px;gap:14px;padding:14px;height:calc(100vh - 58px - 36px);min-height:640px}
+.col{display:flex;flex-direction:column;gap:14px;min-height:0;min-width:0}
+.grow{flex:1;min-height:0;display:flex;flex-direction:column}
+.grow>.scroll{flex:1;overflow:auto;min-height:0}
+
+/* ---------- threat banner ---------- */
+.threat{position:relative;display:flex;align-items:center;gap:20px;padding:16px 22px;border-radius:var(--radius);overflow:hidden;
+  border:1px solid rgba(31,155,255,.35);background:linear-gradient(100deg,rgba(11,108,255,.16),rgba(8,16,28,.9) 55%);
+  box-shadow:0 0 40px -18px var(--glow) inset}
+.threat::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:repeating-linear-gradient(90deg,transparent 0 3px,rgba(255,255,255,.012) 3px 4px);pointer-events:none}
+.radar{position:relative;width:66px;height:66px;flex:none;border-radius:50%;border:1px solid rgba(51,214,255,.45);
+  background:radial-gradient(circle,transparent 0 30%,rgba(51,214,255,.18) 31% 32%,transparent 33% 62%,rgba(51,214,255,.18) 63% 64%,transparent 65%)}
+.radar::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(51,214,255,.55),rgba(51,214,255,0) 28%);animation:spin 2.6s linear infinite}
+.radar::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.th-main{flex:1;min-width:0}
+.th-k{font-size:10.5px;letter-spacing:.2em;color:var(--muted);font-weight:700}
+.th-title{font-size:30px;font-weight:800;letter-spacing:.08em;color:#fff;line-height:1.15;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-sub{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-conf{width:250px;flex:none}
+.th-conf .k{font-size:10.5px;letter-spacing:.16em;color:var(--muted);font-weight:700;display:flex;justify-content:space-between}
+.th-conf .v{font-family:var(--mono);font-size:34px;font-weight:600;color:#fff;line-height:1.1}
+.th-conf .v small{font-size:16px;color:var(--muted);margin-left:2px}
+.gauge{position:relative;height:8px;border-radius:4px;background:#061020;border:1px solid var(--line2);overflow:hidden;margin-top:6px}
+.gauge .f{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#0b6cff,#33d6ff);transition:width .15s}
+.gauge .thr{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff;opacity:.7}
+
+.threat.alert{border-color:var(--red);background:linear-gradient(100deg,rgba(255,48,72,.42),rgba(60,4,14,.92) 60%);animation:alertbg 1s steps(1) infinite}
+.threat.alert .th-k,.threat.alert .th-sub{color:#ffc2ca}
+.threat.alert .th-title{text-shadow:0 0 18px rgba(255,48,72,.9)}
+.threat.alert .radar{border-color:rgba(255,48,72,.7);background:radial-gradient(circle,transparent 0 30%,rgba(255,48,72,.3) 31% 32%,transparent 33% 62%,rgba(255,48,72,.3) 63% 64%,transparent 65%)}
+.threat.alert .radar::before{background:conic-gradient(from 0deg,rgba(255,48,72,.8),rgba(255,48,72,0) 28%);animation-duration:.9s}
+.threat.alert .radar::after{background:#fff;box-shadow:0 0 12px var(--red)}
+.threat.alert .gauge .f{background:linear-gradient(90deg,#ff7a1a,#ff3048)}
+.threat.alert.ack{animation:none;background:linear-gradient(100deg,rgba(255,48,72,.28),rgba(40,6,12,.92) 60%)}
+@keyframes alertbg{50%{background:linear-gradient(100deg,rgba(255,48,72,.22),rgba(40,4,10,.92) 60%)}}
+
+.alert-frame{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:60;opacity:0;transition:opacity .2s;
+  box-shadow:inset 0 0 0 3px var(--red),inset 0 0 120px rgba(255,48,72,.45)}
+body.alerting .alert-frame{opacity:1;animation:frame 1s infinite}
+body.alerting.acked .alert-frame{animation:none;opacity:.45}
+@keyframes frame{50%{opacity:.25}}
+
+/* ---------- spectrogram ---------- */
+.spec{flex:1;min-height:260px;display:flex;flex-direction:column}
+.ph select.mini{width:auto;padding:4px 26px 4px 9px;font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;background-color:var(--inset)}
+.spec-body{flex:1;min-height:0;display:grid;grid-template-columns:46px minmax(0,1fr) 12px;gap:0 8px;padding:10px 12px 6px 4px}
+.axis-wrap{position:relative;min-height:0}
+.axis-wrap canvas{position:absolute;left:0;top:1px;width:46px;height:calc(100% - 22px)}
+.spec-main{position:relative;min-height:0;display:flex;flex-direction:column}
+.spec-cv{position:relative;flex:1;min-height:0}
+.spec-cv canvas{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;border-radius:6px;border:1px solid var(--line);background:#02050a;display:block}
+.spec-time{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--dim);padding-top:5px;height:20px;flex:none}
+.cbar{border-radius:3px;margin-bottom:20px;border:1px solid var(--line);
+  background:linear-gradient(0deg,#020510,#040e22,#062054,#0a46aa,#1682f0,#33c8ff,#96ecff,#fff)}
+.sig{position:absolute;top:10px;right:12px;padding:6px 10px;border-radius:6px;background:rgba(255,48,72,.18);border:1px solid var(--red);
+  color:#fff;font-size:11px;font-weight:700;letter-spacing:.12em;display:none;align-items:center;gap:8px;backdrop-filter:blur(2px)}
+.sig::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--red);animation:blink .8s infinite}
+body.alerting .sig{display:flex}
+.scanline{position:absolute;right:0;top:0;width:2px;height:calc(100% - 20px);background:linear-gradient(180deg,transparent,var(--cyan),transparent);opacity:.6}
+
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:180px;flex:none}
+.row2 .panel{display:flex;flex-direction:column}
+.cv{flex:1;min-height:0;position:relative}
+.cv canvas{position:absolute;left:12px;right:12px;top:8px;bottom:10px;width:calc(100% - 24px);height:calc(100% - 18px);display:block}
+
+/* ---------- sensors ---------- */
+.sensor{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .15s}
+.sensor:last-child{border-bottom:0}
+.sensor:hover{background:rgba(31,155,255,.04)}
+.sensor.sel{background:linear-gradient(90deg,rgba(31,155,255,.12),transparent);box-shadow:inset 3px 0 var(--blue)}
+.s-top{display:flex;align-items:center;gap:9px;margin-bottom:3px}
+.s-top b{font-size:13.5px;letter-spacing:.06em}
+.s-dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.sensor.on .s-dot{background:var(--green);box-shadow:0 0 8px var(--green)}
+.sensor.off .s-dot{background:var(--red)}
+.s-state{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--dim)}
+.sensor.on .s-state{color:var(--green)} .sensor.off .s-state{color:var(--red)}
+.s-sub{font-size:11px;color:var(--dim);margin-bottom:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-db{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:6px}
+.s-err{font-size:11px;color:var(--amber);margin-top:6px}
+
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:12.5px;padding:14px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;text-align:right;font-family:var(--mono);font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- alert card ---------- */
+.ac-empty{display:flex;align-items:center;gap:14px;padding:18px 16px}
+.ac-empty .shield{width:44px;height:44px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  background:rgba(31,155,255,.08);border:1px solid rgba(31,155,255,.3);color:var(--cyan)}
+.ac-empty b{display:block;font-size:14px;margin-bottom:2px}
+.ac-empty span{color:var(--muted);font-size:12px}
+.ac{padding:14px 16px 16px;position:relative}
+.ac-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ac-head .sp{flex:1}
+.ac-drone{font-size:21px;font-weight:800;letter-spacing:.02em}
+.ac-cls{color:#ff9aa6;font-size:12.5px;margin-bottom:12px}
+.ac .kv{padding:10px 0 14px;border-top:1px solid rgba(255,48,72,.2)}
+#alertPanel.on{border-color:rgba(255,48,72,.7);box-shadow:0 0 30px -10px var(--red-glow)}
+#alertPanel.on .ph::before{background:var(--red);box-shadow:0 0 8px var(--red)}
+.st-unack{color:#ff7a8a!important}.st-ack{color:var(--amber)!important}
+
+/* ---------- simulation + events ---------- */
+.hint{font-size:11.5px;color:var(--dim);margin-top:11px;line-height:1.6}
+.ev{padding:11px 14px;border-bottom:1px solid var(--line);box-shadow:inset 3px 0 rgba(255,48,72,.55)}
+.ev.live{background:linear-gradient(90deg,rgba(255,48,72,.12),transparent)}
+.ev-top{display:flex;align-items:center;gap:8px}
+.ev-top .id{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.ev-top b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev-top .sp{flex:1}
+.ev-sub{font-size:11px;color:var(--muted);margin-top:4px}
+.ev-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.play{font:inherit;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px;border:1px solid var(--line2);background:var(--inset);color:var(--ink);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.play:hover{border-color:var(--blue)} .play.on{border-color:var(--cyan);color:var(--cyan)}
+
+footer.keys{height:36px;display:flex;align-items:center;gap:18px;padding:0 20px;border-top:1px solid var(--line);font-size:11.5px;color:var(--dim);
+  background:rgba(4,8,15,.9);overflow:hidden;white-space:nowrap}
+footer.keys span{display:inline-flex;gap:6px;align-items:center}
+footer.keys .sp{flex:1}
+
+body.hide-demo #simPanel, body.hide-demo footer.keys .demo{display:none}
+
+@media (max-width:1250px){
+  .mon{grid-template-columns:1fr;height:auto}
+  .col-center{order:1}.col-right{order:2}.col-left{order:3}
+  .spec{min-height:380px}
+  .th-conf{width:180px}
+}
+@media (max-width:640px){
+  .mon{padding:10px;gap:10px}
+  .threat{flex-wrap:wrap;gap:14px;padding:14px}
+  .th-title{font-size:22px}
+  .th-conf{width:100%}
+  .row2{grid-template-columns:1fr;height:auto}
+  .row2 .panel{height:160px}
+  footer.keys{display:none}
+}
+</style>
+</head>
+<body>
+{% include "_topbar.html" %}
+<div class="alert-frame"></div>
+
+<main class="mon">
+  <!-- ================= LEFT: sensors + system ================= -->
+  <aside class="col col-left">
+    <section class="panel">
+      <div class="ph">Acoustic sensors<span class="sp"></span><span class="meta" id="sensCount">–</span></div>
+      <div id="sensors"></div>
+    </section>
+    <section class="panel">
+      <div class="ph">System</div>
+      <dl class="kv" id="sys">
+        <dt>Node</dt><dd>{{ node_name }}</dd>
+        <dt>Audio engine</dt><dd id="sysRate">–</dd>
+        <dt>Frame</dt><dd>50 ms · mono</dd>
+        <dt>Detection model</dt><dd><span class="tag amber">SIMULATED</span></dd>
+        <dt>Alert threshold</dt><dd id="sysThr">–</dd>
+        <dt>Alerts (session)</dt><dd id="sysAlerts">0</dd>
+        <dt>Evidence folder</dt><dd>detections/</dd>
+        <dt>Uptime</dt><dd id="sysUp">–</dd>
+      </dl>
+    </section>
+  </aside>
+
+  <!-- ================= CENTER: status + live views ================= -->
+  <section class="col col-center">
+    <div class="threat" id="threat">
+      <div class="radar"></div>
+      <div class="th-main">
+        <div class="th-k">THREAT STATUS</div>
+        <div class="th-title" id="thTitle">AIRSPACE CLEAR</div>
+        <div class="th-sub" id="thSub">Listening…</div>
+      </div>
+      <div class="th-conf">
+        <div class="k"><span>DRONE PROBABILITY</span><span id="thThr"></span></div>
+        <div class="v" id="thConf">–<small>%</small></div>
+        <div class="gauge"><div class="f" id="thGauge"></div><div class="thr" id="thGaugeThr"></div></div>
+      </div>
+    </div>
+
+    <section class="panel spec">
+      <div class="ph">Live acoustic spectrogram <span class="livetag off" id="specLive">CONNECTING</span><span class="sp"></span>
+        <select class="mini" id="selMic" title="Sensor shown"></select>
+        <select class="mini" id="selFmax" title="Frequency range">
+          <option value="2000">0 – 2 kHz</option><option value="4000">0 – 4 kHz</option>
+          <option value="8000" selected>0 – 8 kHz</option><option value="12000">0 – 12 kHz</option><option value="96000">Full band</option>
+        </select>
+      </div>
+      <div class="spec-body">
+        <div class="axis-wrap"><canvas class="axis" id="cAxis"></canvas></div>
+        <div class="spec-main">
+          <div class="spec-cv"><canvas id="cSpec"></canvas><div class="scanline"></div><div class="sig" id="sig">DRONE SIGNATURE</div></div>
+          <div class="spec-time" id="specTime"></div>
+        </div>
+        <div class="cbar" title="Relative level (auto range, 72 dB)"></div>
+      </div>
+    </section>
+
+    <div class="row2">
+      <section class="panel">
+        <div class="ph">Waveform<span class="sp"></span><span class="meta" id="scopeMeta">4 s</span></div>
+        <div class="cv"><canvas id="cScope"></canvas></div>
+      </section>
+      <section class="panel">
+        <div class="ph">Detection confidence<span class="sp"></span><span class="meta">last 60 s</span></div>
+        <div class="cv"><canvas id="cConf"></canvas></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================= RIGHT: alerts ================= -->
+  <aside class="col col-right">
+    <section class="panel" id="alertPanel">
+      <div class="ph">Active alert<span class="sp"></span><span class="meta" id="alertMeta"></span></div>
+      <div class="ac-empty" id="acEmpty">
+        <div class="shield"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <div><b>No active threats</b><span id="acLast">No drone activity recorded this session</span></div>
+      </div>
+      <div class="ac" id="acBody" hidden>
+        <div class="ac-head"><span class="tag red">UAV · THREAT HIGH</span><span class="mono muted" id="acId"></span><span class="sp"></span><span class="livetag" id="acRec">REC EVIDENCE</span></div>
+        <div class="ac-drone" id="acDrone"></div>
+        <div class="ac-cls" id="acCls"></div>
+        <dl class="kv">
+          <dt>Detected at</dt><dd id="acStart"></dd>
+          <dt>Duration</dt><dd id="acDur"></dd>
+          <dt>Confidence</dt><dd id="acConf"></dd>
+          <dt>Sensors</dt><dd id="acSens"></dd>
+          <dt>Status</dt><dd id="acStatus"></dd>
+        </dl>
+        <div class="btns">
+          <button class="btn amber" id="bAck">Acknowledge <kbd>A</kbd></button>
+          <button class="btn ghost" id="bClear">Clear <kbd>C</kbd></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="simPanel">
+      <div class="ph">Alert simulation<span class="sp"></span><span class="tag amber">DEMO</span></div>
+      <div class="pb">
+        <div class="field">
+          <label for="simDrone">Drone to simulate</label>
+          <select id="simDrone"></select>
+        </div>
+        <div class="btns">
+          <button class="btn red" id="bTrig">Raise alert <kbd>D</kbd></button>
+          <button class="btn ghost" id="bClear2">Clear <kbd>C</kbd></button>
+        </div>
+        <div class="hint">No model is connected yet – alerts are raised by the operator. Keys <kbd>1</kbd>–<kbd>6</kbd> pick the drone type, <kbd>H</kbd> hides this panel.</div>
+      </div>
+    </section>
+
+    <section class="panel grow">
+      <div class="ph">Event log<span class="sp"></span><span class="meta" id="evCount"></span></div>
+      <div class="scroll" id="events"><div class="empty">No events yet</div></div>
+    </section>
+  </aside>
+</main>
+
+<footer class="keys">
+  <span class="demo"><kbd>D</kbd> raise alert</span>
+  <span class="demo"><kbd>C</kbd> clear</span>
+  <span><kbd>A</kbd> acknowledge</span>
+  <span><kbd>M</kbd> alarm sound</span>
+  <span class="demo"><kbd>1</kbd>–<kbd>6</kbd> drone type</span>
+  <span><kbd>H</kbd> demo panel</span>
+  <span><kbd>F</kbd> full screen</span>
+  <span class="sp"></span>
+  <span id="footStream" class="mono">stream –</span>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script src="{{ url_for('static', filename='live.js') }}"></script>
+<script>
+const MIC_NAMES = {{ mic_names|tojson }};
+const DRONES = {{ drones|tojson }};
+let curMic = localStorage.getItem('mon.mic') || MIC_NAMES[0];
+if (!MIC_NAMES.includes(curMic)) curMic = MIC_NAMES[0];
+let rate = 0, serverOffset = 0, det = null, evVer = -1, events = [], hist = [], lastHistT = 0, mics = [];
+let muted = localStorage.getItem('mon.muted') === '1';
+let bytesWin = [], startedAt = 0;
+
+/* ---------------- static UI ---------------- */
+$('#sensors').innerHTML = MIC_NAMES.map(n => `
+  <div class="sensor" data-mic="${esc(n)}" id="sn-${esc(n)}">
+    <div class="s-top"><span class="s-dot"></span><b>${esc(n)}</b><span class="s-state">–</span></div>
+    <div class="s-sub mono" id="sd-${esc(n)}">–</div>
+    ${meterHTML('m-' + n)}
+    <div class="s-db mono"><span id="sr-${esc(n)}">RMS –</span><span id="sp-${esc(n)}">PK –</span></div>
+    <div class="s-err" id="se-${esc(n)}" hidden></div>
+  </div>`).join('');
+$$('.sensor').forEach(el => el.onclick = () => selectMic(el.dataset.mic));
+$('#selMic').innerHTML = MIC_NAMES.map(n => `<option>${esc(n)}</option>`).join('');
+$('#simDrone').innerHTML = DRONES.map((d, i) => `<option value="${d.id}">${i + 1} · ${esc(d.name)}</option>`).join('');
+$('#simDrone').value = localStorage.getItem('mon.drone') || 'mini4';
+$('#simDrone').onchange = () => localStorage.setItem('mon.drone', $('#simDrone').value);
+$('#selFmax').value = localStorage.getItem('mon.fmax') || '8000';
+if (localStorage.getItem('mon.hideDemo') === '1') document.body.classList.add('hide-demo');
+
+const wf = new Waterfall($('#cSpec'), $('#cAxis'), $('#specTime'));
+wf.setFmax(+$('#selFmax').value);
+$('#selFmax').onchange = () => { wf.setFmax(+$('#selFmax').value); localStorage.setItem('mon.fmax', $('#selFmax').value); };
+const scope = new Scope($('#cScope'), 4);
+
+function selectMic(n){
+  curMic = n; localStorage.setItem('mon.mic', n); $('#selMic').value = n;
+  $$('.sensor').forEach(el => el.classList.toggle('sel', el.dataset.mic === n));
+  scope.env = []; stream && stream.reopen({mic: n});
+}
+$('#selMic').onchange = () => selectMic($('#selMic').value);
+
+/* ---------------- alarm sound ---------------- */
+let actx = null, sirenTimer = null;
+function audioCtx(){ if (!actx){ try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {} } if (actx && actx.state === 'suspended') actx.resume(); return actx; }
+function beep(f, t0, d){ const a = actx, o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.06, t0 + 0.01); g.gain.setValueAtTime(0.06, t0 + d - 0.03); g.gain.linearRampToValueAtTime(0, t0 + d);
+  o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + d); }
+/* Unlock sound on the first click or key press in this window */
+['mousedown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => audioCtx(), true));
+function sirenOnce(){ const a = audioCtx(); if (!a) return;
+  if (a.state !== 'running'){ toast('Alarm sound blocked by the browser - click once anywhere on the Monitor'); return; }
+  const t = a.currentTime + 0.02; beep(1046, t, .14); beep(784, t + .18, .14); beep(1046, t + .36, .14); }
+function updateSiren(){
+  const want = det && det.active && !det.ack && !muted;
+  if (want && !sirenTimer){ sirenOnce(); sirenTimer = setInterval(sirenOnce, 1400); }
+  if (!want && sirenTimer){ clearInterval(sirenTimer); sirenTimer = null; }
+}
+function renderMute(){
+  $('#btnMute').innerHTML = muted
+    ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"/></svg>'
+    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>';
+  $('#btnMute').title = (muted ? 'Alarm sound OFF' : 'Alarm sound ON') + '  [M]';
+}
+$('#btnMute').onclick = () => { muted = !muted; localStorage.setItem('mon.muted', muted ? '1' : '0'); renderMute(); audioCtx(); updateSiren(); toast(muted ? 'Alarm sound muted' : 'Alarm sound on'); };
+renderMute();
+
+/* ---------------- actions ---------------- */
+async function alertAction(action){
+  audioCtx();
+  try { const r = await api('/api/alert', {action, drone: $('#simDrone').value}); setDet(r.det); }
+  catch(e){ toast('⚠ ' + e.message); }
+}
+$('#bTrig').onclick = () => alertAction('trigger');
+$('#bClear').onclick = $('#bClear2').onclick = () => alertAction('clear');
+$('#bAck').onclick = () => alertAction('ack');
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'd' || k === ' '){ e.preventDefault(); alertAction('trigger'); }
+  else if (k === 'c' || k === 'escape'){ alertAction('clear'); }
+  else if (k === 'a'){ alertAction('ack'); }
+  else if (k === 'm'){ $('#btnMute').click(); }
+  else if (k === 'h'){ const on = document.body.classList.toggle('hide-demo'); localStorage.setItem('mon.hideDemo', on ? '1' : '0'); }
+  else if (k === 'f'){ (document.fullscreenElement || document.webkitFullscreenElement) ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : (function(){ const el = document.documentElement, fn = el.requestFullscreen || el.webkitRequestFullscreen; if (fn){ const p = fn.call(el); if (p && p.catch) p.catch(() => toast('Full screen not allowed')); } })(); }
+  else if (/^[1-9]$/.test(k) && DRONES[+k - 1]){
+    $('#simDrone').value = DRONES[+k - 1].id; localStorage.setItem('mon.drone', DRONES[+k - 1].id);
+    toast('Simulated drone: ' + DRONES[+k - 1].name);
+    if (det && det.active) alertAction('trigger');
+  }
+});
+
+/* ---------------- detection state ---------------- */
+function setDet(d){
+  const was = det;
+  det = d;
+  const active = d.active;
+  document.body.classList.toggle('alerting', active);
+  document.body.classList.toggle('acked', active && d.ack);
+  $('#threat').classList.toggle('alert', active);
+  $('#threat').classList.toggle('ack', active && d.ack);
+  $('#alertPanel').classList.toggle('on', active);
+  $('#acEmpty').hidden = active; $('#acBody').hidden = !active;
+  const online = mics.filter(m => m.online).map(m => m.name);
+  if (active){
+    $('#thTitle').textContent = d.ack ? 'DRONE DETECTED · ACKNOWLEDGED' : 'DRONE DETECTED';
+    $('#thSub').textContent = d.drone_name + ' · ' + d.cls;
+    $('#sig').textContent = 'DRONE SIGNATURE · ' + d.drone_name.toUpperCase();
+    $('#acId').textContent = '#' + String(d.id).padStart(3, '0');
+    $('#acDrone').textContent = d.drone_name; $('#acCls').textContent = d.cls;
+    $('#acStart').textContent = clock(new Date(d.started * 1000));
+    $('#acSens').textContent = online.join(', ') || '–';
+    $('#acStatus').innerHTML = d.ack ? '<span class="st-ack">ACKNOWLEDGED</span>' : '<span class="st-unack">UNACKNOWLEDGED</span>';
+    $('#acRec').hidden = !d.rec_evidence;
+    $('#bAck').disabled = d.ack;
+    $('#alertMeta').textContent = 'since ' + clock(new Date(d.started * 1000));
+  } else {
+    $('#thTitle').textContent = 'AIRSPACE CLEAR';
+    $('#thSub').textContent = 'Listening on ' + online.length + ' sensor' + (online.length === 1 ? '' : 's') + ' · no drone signature';
+    $('#alertMeta').textContent = '';
+  }
+  $('#thThr').textContent = 'THR ' + Math.round(d.thr * 100) + '%';
+  $('#sysThr').textContent = Math.round(d.thr * 100) + ' %';
+  $('#thGaugeThr').style.left = (d.thr * 100) + '%';
+  $('#thConf').innerHTML = Math.round(d.conf * 100) + '<small>%</small>';
+  $('#thGauge').style.width = (d.conf * 100) + '%';
+  if (active) $('#acConf').textContent = Math.round(d.conf * 100) + ' %';
+  if (was && was.active && !active) toast('Alert cleared');
+  if (was && !was.active && active) toast('⚠ Drone detected – ' + d.drone_name);
+  updateSiren();
+  if (d.ev !== evVer){ evVer = d.ev; loadEvents(); }
+}
+
+/* ---------------- events ---------------- */
+let player = new Audio(), playing = null;
+player.onended = () => { playing = null; renderEvents(); };
+async function loadEvents(){
+  try { const j = await api('/api/monitor'); events = j.events; renderEvents(); } catch(e) { console.warn('loadEvents:', e); }
+}
+function renderEvents(){
+  $('#evCount').textContent = events.length ? events.length + ' total' : '';
+  $('#sysAlerts').textContent = events.length;
+  const last = events.find(e => e.end);
+  $('#acLast').textContent = last ? 'Last: ' + last.drone_name + ' at ' + clock(new Date(last.start * 1000)) : 'No drone activity recorded this session';
+  if (!events.length){ $('#events').innerHTML = '<div class="empty">No events yet</div>'; return; }
+  $('#events').innerHTML = events.map(e => {
+    const dur = (e.end || (Date.now()/1000 + serverOffset)) - e.start;
+    const ack = e.ack ? ' · ACK +' + fmtTime(e.ack - e.start) : '';
+    return `<div class="ev ${e.end ? '' : 'live'}">
+      <div class="ev-top"><span class="id">#${String(e.id).padStart(3,'0')}</span><b>${esc(e.drone_name)}</b><span class="sp"></span>
+        ${e.end ? '' : '<span class="tag red">ACTIVE</span>'}<span class="mono muted" style="font-size:11px">${clock(new Date(e.start * 1000))}</span></div>
+      <div class="ev-sub mono">${e.end ? 'Duration ' + fmtTime(dur) : 'In progress'} · peak ${Math.round(e.peak * 100)}%${ack}</div>
+      ${e.files.length ? `<div class="ev-files">${e.files.map(f => {
+          const mic = MIC_NAMES.find(m => f.endsWith('_' + m + '.wav')) || 'audio';
+          return `<button class="play ${playing === f ? 'on' : ''}" data-f="${esc(f)}" ${e.end ? '' : 'disabled title="Available when the alert is cleared"'}>${playing === f ? '■' : '▶'} ${esc(mic)}</button>`;
+        }).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  $$('#events .play').forEach(b => b.onclick = () => {
+    const f = b.dataset.f;
+    if (playing === f){ player.pause(); playing = null; }
+    else { player.src = '/api/file?folder=detections&name=' + encodeURIComponent(f); player.play().catch(() => toast('Cannot play clip')); playing = f; }
+    renderEvents();
+  });
+}
+
+/* ---------------- sensors ---------------- */
+function renderSensors(levels){
+  let on = 0;
+  for (const n of MIC_NAMES){
+    const l = levels[n] || [-120, -120, false], el = document.getElementById('sn-' + n);
+    if (!el) continue;
+    if (l[2]) on++;
+    el.classList.toggle('on', !!l[2]); el.classList.toggle('off', !l[2]);
+    el.querySelector('.s-state').textContent = l[2] ? 'ONLINE' : 'OFFLINE';
+    setMeter('m-' + n, l[2] ? l[0] : -120, l[2] ? l[1] : -120);
+    document.getElementById('sr-' + n).textContent = 'RMS ' + (l[2] ? l[0].toFixed(1) : '–');
+    document.getElementById('sp-' + n).textContent = 'PK ' + (l[2] ? l[1].toFixed(1) : '–') + ' dBFS';
+  }
+  $('#sensCount').textContent = on + ' / ' + MIC_NAMES.length + ' online';
+}
+async function refreshMics(){
+  try {
+    const j = await api('/api/monitor');
+    mics = j.mics;
+    for (const m of mics){
+      const sd = document.getElementById('sd-' + m.name), se = document.getElementById('se-' + m.name);
+      if (sd) sd.textContent = (m.device || '–') + ' · ' + (j.rate / 1000) + ' kHz' + (m.desc && m.desc !== 'simulated' ? ' · ' + m.desc : '');
+      if (se){ se.hidden = !m.error || m.online; se.textContent = '⚠ ' + m.error; }
+    }
+    $('#sysUp').textContent = fmtTime(j.uptime);
+    startedAt = Date.now()/1000 - j.uptime;
+  } catch(e) { console.warn('refreshMics:', e); }
+}
+
+/* ---------------- confidence chart ---------------- */
+function drawConf(){
+  const c = $('#cConf'), dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)){ c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const L = 30, B = 14, pw = w - L, ph = h - B, now = Date.now()/1000 + serverOffset, span = 60;
+  const X = t => L + (t - (now - span)) / span * pw, Y = v => ph - v * ph;
+  ctx.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+  ctx.fillStyle = '#4b5f7d'; ctx.textAlign = 'right';
+  for (const v of [0, .5, 1]){ const y = Math.round(Y(v)) + .5; ctx.fillText(Math.round(v * 100) + '%', L - 5, Math.max(9, Math.min(ph, y + 3)));
+    ctx.strokeStyle = 'rgba(31,155,255,.08)'; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w, y); ctx.stroke(); }
+  ctx.textAlign = 'center';
+  for (const s of [60, 45, 30, 15, 0]) ctx.fillText(s ? '−' + s + 's' : 'now', Math.min(w - 12, Math.max(L + 12, X(now - s))), h - 2);
+  const pts = hist.filter(p => p[0] >= now - span - 1);
+  if (pts.length < 2) return;
+  const thr = det ? det.thr : .5, ty = Y(thr);
+  const path = () => { ctx.beginPath(); ctx.moveTo(X(pts[0][0]), ph); for (const p of pts) ctx.lineTo(X(p[0]), Y(p[1])); ctx.lineTo(X(pts[pts.length-1][0]), ph); ctx.closePath(); };
+  ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, ph); ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, 0, ph); g.addColorStop(0, 'rgba(51,214,255,.45)'); g.addColorStop(1, 'rgba(11,108,255,.02)');
+  path(); ctx.fillStyle = g; ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, ty); ctx.clip();
+  const r = ctx.createLinearGradient(0, 0, 0, ty); r.addColorStop(0, 'rgba(255,48,72,.75)'); r.addColorStop(1, 'rgba(255,48,72,.25)');
+  path(); ctx.fillStyle = r; ctx.fill(); ctx.restore();
+  ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+  ctx.strokeStyle = '#33d6ff'; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,48,72,.8)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(L, Math.round(ty) + .5); ctx.lineTo(w, Math.round(ty) + .5); ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/* ---------------- stream ---------------- */
+function setLive(ok){
+  $('#chipLive').className = 'chip ' + (ok ? 'live' : 'lost');
+  $('#chipLiveText').textContent = ok ? 'LIVE' : 'SIGNAL LOST';
+  $('#specLive').className = 'livetag' + (ok ? '' : ' off');
+  $('#specLive').textContent = ok ? 'LIVE · ' + curMic : 'NO SIGNAL';
+}
+function onMsg(m){
+  serverOffset = m.t - Date.now()/1000;
+  if (m.rate !== rate){ rate = m.rate; wf.setRate(rate); $('#sysRate').textContent = (rate/1000) + ' kHz · 16-bit'; refreshMics(); }
+  if (m.mic === curMic && m.pcm){
+    const x = decodePCM(m.pcm); wf.push(x); scope.push(x, rate);
+    bytesWin.push([Date.now(), m.pcm.length * 3 / 4]);
+  }
+  $('#specLive').textContent = 'LIVE · ' + curMic;
+  renderSensors(m.levels);
+  mics = MIC_NAMES.map(n => ({name: n, online: !!(m.levels[n] || [])[2]}));
+  setDet(m.det);
+  const liveEv = events.find(e => !e.end && e.id === m.det.id); if (liveEv) liveEv.peak = Math.max(liveEv.peak, m.det.conf);
+  if (m.t - lastHistT >= 0.1){ hist.push([m.t, m.det.conf]); lastHistT = m.t; if (hist.length > 1200) hist.splice(0, hist.length - 1200); }
+  const r = m.rec || {}, recOn = r.status === 'recording' || r.status === 'paused';
+  $('#chipRec').hidden = !recOn;
+  if (recOn) $('#chipRecText').textContent = (r.status === 'paused' ? 'REC PAUSED ' : 'REC ') + (r.clip_index + (r.status === 'recording' ? 1 : 0)) + '/' + r.total_clips;
+}
+
+let stream = null;
+(async function init(){
+  try {
+    const j = await api('/api/monitor');
+    hist = j.history.slice(); events = j.events; serverOffset = j.server_time - Date.now()/1000;
+    renderEvents(); setDet(j.det);
+  } catch(e) { toast('⚠ Cannot reach the server'); }
+  refreshMics(); setInterval(refreshMics, 5000);
+  selectMic(curMic);
+  stream = openStream({mic: curMic}, onMsg, setLive);
+  startClock();
+  (function frame(){
+    scope.draw(det && det.active ? '#ff6b7d' : '#33d6ff');
+    drawConf();
+    if (det && det.active) $('#acDur').textContent = fmtTime(Date.now()/1000 + serverOffset - det.started);
+    if (startedAt) $('#sysUp').textContent = fmtTime(Date.now()/1000 - startedAt);
+    const now = Date.now(); bytesWin = bytesWin.filter(b => now - b[0] < 2000);
+    $('#footStream').textContent = 'stream ' + (bytesWin.reduce((a, b) => a + b[1], 0) / 2 / 1024).toFixed(0) + ' kB/s · ' + curMic;
+    requestAnimationFrame(frame);
+  })();
+  setInterval(() => { if (det && det.active) document.title = (document.title.startsWith('⚠') ? 'DRONE DETECTED · ADD' : '⚠ DRONE DETECTED'); else document.title = 'Monitor · Acoustic Drone Detection'; }, 800);
+  setInterval(() => { if (events.some(e => !e.end)) renderEvents(); }, 1000);
+})();
+</script>
+</body>
+</html>

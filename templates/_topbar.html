@@ -1,0 +1,34 @@
+<header class="topbar">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <circle cx="17" cy="17" r="15.5" fill="none" stroke="#1f9bff" stroke-opacity=".35"/>
+      <circle cx="17" cy="17" r="10" fill="none" stroke="#1f9bff" stroke-opacity=".55"/>
+      <path d="M6 17h3l2-5 3 10 3-14 3 12 2-6 2 3h4" fill="none" stroke="#33d6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="t1">ACOUSTIC DRONE DETECTION</div>
+      <div class="t2">{{ node_name }}</div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <a href="/monitor" class="{{ 'on' if page == 'monitor' }}">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="3"/><path d="M8 8l4.5-4.5"/></svg>Monitor</a>
+    <a href="/recorder" class="{{ 'on' if page == 'recorder' }}">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v2"/></svg>Recorder</a>
+  </nav>
+  <span class="sp"></span>
+  <div class="chips">
+    {% if simulation %}<span class="chip sim" title="No arecord found (or ADD_SIMULATION=1): synthetic audio is used">SIMULATED AUDIO</span>{% endif %}
+    {% if page != 'monitor' %}<span class="chip alert" id="chipAlert" hidden title="A drone alert is active on the Monitor"><span class="dot"></span><span id="chipAlertText">DRONE ALERT</span></span>{% endif %}
+    <span class="chip rec" id="chipRec" hidden><span class="dot"></span><span id="chipRecText">REC</span></span>
+    <span class="chip lost" id="chipLive"><span class="dot"></span><span id="chipLiveText">CONNECTING</span></span>
+    {% if page == 'monitor' %}<button class="iconbtn" id="btnMute" title="Alarm sound on/off  [M]"></button>{% endif %}
+    <span class="chip clock" id="clock">--:--:--</span>
+    {% set other = 'recorder' if page == 'monitor' else 'monitor' %}
+    <button class="iconbtn" id="btnNewWin" data-url="/{{ other }}" data-name="add-{{ other }}"
+            title="Open the {{ other|capitalize }} in its own window (for a second screen)">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3.5" width="9" height="7" rx="1"/><rect x="5.5" y="6.5" width="9" height="7" rx="1"/></svg>
+    </button>
+  </div>
+</header>
+<div class="srv-err" id="srvErr" hidden><b>PROBLEM</b><span id="srvErrText"></span><button id="srvErrX" title="Hide this message">Hide</button></div>
