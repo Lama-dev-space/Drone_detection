@@ -31,4 +31,7 @@
     </button>
   </div>
 </header>
+{% if demo %}<div class="demo-bar"><b>PUBLIC DEMO</b><span>Microphones are simulated.
+  {% if page == 'monitor' %}Click <b>Raise alert</b> under <i>Alert simulation</i> to see the alarm (click the page once first to allow sound).
+  {% else %}Record short drone or background clips ({{ demo_max_clip }} s clips, up to {{ demo_max_session }} s per session) and inspect them below.{% endif %}</span></div>{% endif %}
 <div class="srv-err" id="srvErr" hidden><b>PROBLEM</b><span id="srvErrText"></span><button id="srvErrX" title="Hide this message">Hide</button></div>

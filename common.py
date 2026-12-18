@@ -126,6 +126,20 @@ def resolve_folder(folder):
     return os.path.normpath(folder)
 
 
+def prune_wavs(folder, keep):
+    """Delete the oldest WAV files of a folder so that at most `keep` are left."""
+    try:
+        wavs = sorted((e.stat().st_mtime, e.path) for e in os.scandir(folder)
+                      if e.is_file() and e.name.lower().endswith(".wav"))
+    except OSError:
+        return
+    for _, path in wavs[:max(0, len(wavs) - keep)]:
+        try:
+            os.remove(path)
+        except OSError as e:
+            report("Could not remove old demo file {}: {}".format(path, e))
+
+
 def unique_path(path):
     """Return a file path that does not exist yet."""
     base, n = path[:-4], 1

@@ -11,11 +11,12 @@ import base64
 import socket
 import datetime
 
-from config import (SIMULATION, NODE_NAME, MICROPHONES, DRONE_TYPES, FLIGHT_PATTERNS,
+from config import (DEMO, DEMO_MAX_CLIP_SEC, DEMO_MAX_SESSION_SEC, DEMO_KEEP_FILES,
+                    DETECTIONS_FOLDER, SIMULATION, NODE_NAME, MICROPHONES, DRONE_TYPES, FLIGHT_PATTERNS,
                     BACKGROUNDS, ENVIRONMENTS, WIND_LEVELS, SAMPLE_RATES)
 from common import (np, log, report, last_problem, problem_list, now_iso, safe_int,
                     safe_float, short_text, resolve_folder, load_settings, save_settings,
-                    wav_info)
+                    wav_info, prune_wavs)
 from audio import AudioEngine, detect_mics
 from recorder import Recorder
 from detector import Detector
@@ -44,9 +45,18 @@ def _sim_sound():
 engine.drone_source = _sim_sound
 
 
+def demo_folder(folder):
+    """Return the folder to use. In DEMO only 'dataset' and the detections folder are allowed."""
+    if not DEMO:
+        return resolve_folder(folder)
+    path = resolve_folder(folder)
+    allowed = [resolve_folder("dataset"), resolve_folder(DETECTIONS_FOLDER)]
+    return path if path in allowed else allowed[0]
+
+
 def page_ctx():
     """Values shared by both page templates."""
-    return dict(simulation=SIMULATION, node_name=NODE_NAME,
+    return dict(simulation=SIMULATION, demo=DEMO, node_name=NODE_NAME,
                 mic_names=[m["name"] for m in MICROPHONES], drones=DRONE_TYPES)
 
 
@@ -65,7 +75,12 @@ def monitor_page():
 @app.route("/recorder")
 def recorder_page():
     """Recorder page."""
-    return render_template("recorder.html", page="recorder", settings=load_settings(),
+    settings = load_settings()
+    if DEMO:
+        settings.update(folder="dataset", clip_duration=min(5, DEMO_MAX_CLIP_SEC),
+                        session_value=20, session_unit="sec", sample_rate=engine.rate)
+    return render_template("recorder.html", page="recorder", settings=settings,
+                           demo_max_clip=DEMO_MAX_CLIP_SEC, demo_max_session=DEMO_MAX_SESSION_SEC,
                            sample_rates=SAMPLE_RATES, patterns=FLIGHT_PATTERNS,
                            backgrounds=BACKGROUNDS, environments=ENVIRONMENTS,
                            winds=WIND_LEVELS, **page_ctx())
@@ -117,6 +132,8 @@ def api_alert():
     d = request.get_json(force=True, silent=True) or {}
     action = d.get("action")
     if action == "trigger":
+        if DEMO:
+            prune_wavs(resolve_folder(DETECTIONS_FOLDER), DEMO_KEEP_FILES)
         detector.trigger(d.get("drone"))
     elif action == "clear":
         detector.clear()
@@ -163,6 +180,9 @@ def api_start():
     unit = "sec" if d.get("session_unit") == "sec" else "min"
     session_value = safe_float(d.get("session_value"), 0, 0)
     session_seconds = session_value * (60 if unit == "min" else 1)
+    if DEMO:
+        clip = min(clip, DEMO_MAX_CLIP_SEC)
+        session_seconds = min(session_seconds, DEMO_MAX_SESSION_SEC)
 
     names = {x["name"] for x in MICROPHONES}
     mics = [m for m in (d.get("mics") or []) if m in names]
@@ -186,8 +206,8 @@ def api_start():
         "session_id": short_text(d.get("session_id"), 40),
         "notes": short_text(d.get("notes"), 300),
         "clip_duration": clip,
-        "sample_rate": safe_int(d.get("sample_rate"), 48000, 8000, 192000),
-        "folder": (d.get("folder") or "dataset").strip(),
+        "sample_rate": engine.rate if DEMO else safe_int(d.get("sample_rate"), 48000, 8000, 192000),
+        "folder": "dataset" if DEMO else (d.get("folder") or "dataset").strip(),
         "mics": mics,
     }
 
@@ -200,10 +220,13 @@ def api_start():
         return jsonify(ok=False, message="A drone alert is active on the Monitor. Clear it first, "
                        "or record at the current rate ({} Hz).".format(engine.rate)), 409
 
-    saved = load_settings()
-    drones = [settings["drone"]] + [x for x in saved.get("drones", []) if x != settings["drone"]]
-    saved.update(settings, session_value=session_value, session_unit=unit, drones=drones[:30])
-    save_settings(saved)
+    if DEMO:
+        prune_wavs(resolve_folder("dataset"), DEMO_KEEP_FILES)
+    else:
+        saved = load_settings()
+        drones = [settings["drone"]] + [x for x in saved.get("drones", []) if x != settings["drone"]]
+        saved.update(settings, session_value=session_value, session_unit=unit, drones=drones[:30])
+        save_settings(saved)
 
     if settings["sample_rate"] != engine.rate:
         log("Sample rate changed {} -> {} Hz by the Recorder (Monitor follows automatically)".format(
@@ -252,7 +275,7 @@ def read_meta(folder):
 @app.route("/api/recordings")
 def api_recordings():
     """List the recorded clips of a folder."""
-    folder = resolve_folder(request.args.get("folder"))
+    folder = demo_folder(request.args.get("folder"))
     limit = safe_int(request.args.get("limit"), 300, 1, 5000)
     if not os.path.isdir(folder):
         return jsonify(folder=folder, files=[], total=0)
@@ -283,7 +306,7 @@ def api_recordings():
 
 def _safe_file(folder_arg, name):
     """Check a requested WAV file name and return its folder."""
-    folder = resolve_folder(folder_arg)
+    folder = demo_folder(folder_arg)
     name = os.path.basename(name or "")
     if not name.lower().endswith(".wav") or not os.path.isfile(os.path.join(folder, name)):
         abort(404)
@@ -302,6 +325,8 @@ def api_file():
 @app.route("/api/delete", methods=["POST"])
 def api_delete():
     """Delete a WAV file."""
+    if DEMO:
+        return jsonify(ok=False, message="Deleting is turned off in the public demo"), 403
     d = request.get_json(force=True, silent=True) or {}
     folder, name = _safe_file(d.get("folder"), d.get("name"))
     try:
@@ -349,6 +374,9 @@ def startup_report():
         sys.version.split()[0], flask_version(), np.__version__ if np is not None else "not installed"))
     log("Clock of this computer: {}  <- file names use this. Wrong? Fix the time first!".format(
         datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    if DEMO:
+        log("DEMO mode: simulated audio, recording limited to {} s clips / {} s sessions, "
+            "deleting turned off".format(DEMO_MAX_CLIP_SEC, DEMO_MAX_SESSION_SEC))
     if SIMULATION:
         log("SIMULATION mode: synthetic audio (arecord not found or ADD_SIMULATION=1)")
     else:

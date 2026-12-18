@@ -50,7 +50,7 @@ body.alerting.acked .alert-frame{animation:none;opacity:.45}
 @keyframes frame{50%{opacity:.25}}
 
 /* ---------- spectrogram ---------- */
-.spec{flex:1;min-height:260px;display:flex;flex-direction:column}
+.spec{flex:none;height:210px;display:flex;flex-direction:column}
 .ph select.mini{width:auto;padding:4px 26px 4px 9px;font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;background-color:var(--inset)}
 .spec-body{flex:1;min-height:0;display:grid;grid-template-columns:46px minmax(0,1fr) 12px;gap:0 8px;padding:10px 12px 6px 4px}
 .axis-wrap{position:relative;min-height:0}
@@ -67,7 +67,7 @@ body.alerting.acked .alert-frame{animation:none;opacity:.45}
 body.alerting .sig{display:flex}
 .scanline{position:absolute;right:0;top:0;width:2px;height:calc(100% - 20px);background:linear-gradient(180deg,transparent,var(--cyan),transparent);opacity:.6}
 
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:180px;flex:none}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:220px}
 .row2 .panel{display:flex;flex-direction:column}
 .cv{flex:1;min-height:0;position:relative}
 .cv canvas{position:absolute;left:12px;right:12px;top:8px;bottom:10px;width:calc(100% - 24px);height:calc(100% - 18px);display:block}
@@ -130,7 +130,7 @@ body.hide-demo #simPanel, body.hide-demo footer.keys .demo{display:none}
 @media (max-width:1250px){
   .mon{grid-template-columns:1fr;height:auto}
   .col-center{order:1}.col-right{order:2}.col-left{order:3}
-  .spec{min-height:380px}
+  .row2{flex:none;height:320px}
   .th-conf{width:180px}
 }
 @media (max-width:640px){
@@ -186,6 +186,17 @@ body.hide-demo #simPanel, body.hide-demo footer.keys .demo{display:none}
       </div>
     </div>
 
+    <div class="row2">
+      <section class="panel">
+        <div class="ph">Waveform<span class="sp"></span><span class="meta" id="scopeMeta">4 s</span></div>
+        <div class="cv"><canvas id="cScope"></canvas></div>
+      </section>
+      <section class="panel">
+        <div class="ph">Detection confidence<span class="sp"></span><span class="meta">last 60 s</span></div>
+        <div class="cv"><canvas id="cConf"></canvas></div>
+      </section>
+    </div>
+
     <section class="panel spec">
       <div class="ph">Live acoustic spectrogram <span class="livetag off" id="specLive">CONNECTING</span><span class="sp"></span>
         <select class="mini" id="selMic" title="Sensor shown"></select>
@@ -204,16 +215,6 @@ body.hide-demo #simPanel, body.hide-demo footer.keys .demo{display:none}
       </div>
     </section>
 
-    <div class="row2">
-      <section class="panel">
-        <div class="ph">Waveform<span class="sp"></span><span class="meta" id="scopeMeta">4 s</span></div>
-        <div class="cv"><canvas id="cScope"></canvas></div>
-      </section>
-      <section class="panel">
-        <div class="ph">Detection confidence<span class="sp"></span><span class="meta">last 60 s</span></div>
-        <div class="cv"><canvas id="cConf"></canvas></div>
-      </section>
-    </div>
   </section>
 
   <!-- ================= RIGHT: alerts ================= -->

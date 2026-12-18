@@ -6,8 +6,15 @@ import socket
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
-SIMULATION = shutil.which("arecord") is None or os.environ.get("ADD_SIMULATION") == "1"
-NODE_NAME = os.environ.get("ADD_NODE_NAME") or socket.gethostname()
+# Public demo (ADD_DEMO=1): simulated audio, recording limited, nothing can be deleted
+DEMO = os.environ.get("ADD_DEMO") == "1"
+SIMULATION = DEMO or shutil.which("arecord") is None or os.environ.get("ADD_SIMULATION") == "1"
+NODE_NAME = os.environ.get("ADD_NODE_NAME") or ("Public demo" if DEMO else socket.gethostname())
+
+# Limits while DEMO is on (keeps disk use small when many visitors try it)
+DEMO_MAX_CLIP_SEC = 5      # longest clip
+DEMO_MAX_SESSION_SEC = 30  # longest session
+DEMO_KEEP_FILES = 40       # newest WAV files kept per folder
 
 
 # Each mic is found by searching for 'match' in the output of arecord -l
@@ -19,7 +26,7 @@ MICROPHONES = [
 
 CHUNK_SEC = 0.05          # seconds per audio chunk
 PREROLL_SEC = 5           # seconds saved before an alert
-EVIDENCE_MAX_SEC = 120    # longest alert recording (s)
+EVIDENCE_MAX_SEC = 20 if DEMO else 120    # longest alert recording (s)
 DETECTIONS_FOLDER = "detections"
 
 # f0 / nh: blade-pass frequency (Hz) and harmonics of the simulated drone sound
