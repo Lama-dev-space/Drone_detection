@@ -16,4 +16,4 @@ ENV ADD_DEMO=1 \
     ADD_PORT=7860 \
     PYTHONUNBUFFERED=1
 EXPOSE 7860
-CMD ["python", "app.py"]
+CMD ["python", "-u", "app.py"]

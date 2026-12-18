@@ -1,5 +1,7 @@
 """Acoustic Drone Detection web server. Start with: python3 app.py"""
 
+print("Starting Acoustic Drone Detection ...", flush=True)  # first sign of life in hosting logs
+
 from flask import (Flask, render_template, request, jsonify, send_from_directory,
                    abort, Response, redirect)
 import os
@@ -398,4 +400,5 @@ if __name__ == "__main__":
     log("Open from any computer on the network:")
     log("  Monitor:  http://{}:{}/monitor".format(ip, port))
     log("  Recorder: http://{}:{}/recorder".format(ip, port))
+    log("Web server listening on 0.0.0.0:{}".format(port))
     app.run(host="0.0.0.0", port=port, threaded=True)
