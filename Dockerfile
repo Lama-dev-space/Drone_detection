@@ -1,4 +1,4 @@
-# Public demo image (Hugging Face Spaces, Render, any Docker host).
+# Public demo image (Render or any Docker host). The host's PORT variable wins over ADD_PORT.
 # Runs the app in DEMO mode: simulated microphones, limited recording, no deleting.
 FROM python:3.11-slim
 

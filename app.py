@@ -390,7 +390,8 @@ if __name__ == "__main__":
     startup_report()
     engine.start(safe_int(load_settings().get("sample_rate"), 48000, 8000, 192000))
     detector.start()
-    port = safe_int(os.environ.get("ADD_PORT"), 5000, 1, 65535)
+    # PORT is set by hosting services such as Render; ADD_PORT is this app's own setting
+    port = safe_int(os.environ.get("PORT") or os.environ.get("ADD_PORT"), 5000, 1, 65535)
     if "--port" in sys.argv[:-1]:
         port = safe_int(sys.argv[sys.argv.index("--port") + 1], port, 1, 65535)
     ip = local_ip()
